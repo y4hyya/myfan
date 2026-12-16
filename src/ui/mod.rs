@@ -3,8 +3,10 @@
 pub mod bars;
 pub mod card;
 pub mod digits;
+pub mod fx;
 pub mod gauge;
 pub mod help;
+pub mod rotor;
 pub mod theme;
 
 use ratatui::Frame;

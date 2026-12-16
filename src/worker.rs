@@ -64,6 +64,11 @@ impl Worker {
         self.handle.as_ref().is_some_and(|h| !h.is_finished())
     }
 
+    /// Asks the thread to stop without waiting; it hands every fan back to auto on its way out.
+    pub fn request_stop(&self) {
+        let _ = self.tx.send(Msg::Stop);
+    }
+
     /// Stops the thread and waits for it to hand every fan back to auto.
     pub fn shutdown(mut self) {
         self.stop();
