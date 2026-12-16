@@ -74,7 +74,13 @@ pub struct Controller {
 impl Controller {
     pub fn new(fans: usize, guard: GuardConfig) -> Controller {
         let fans = (0..fans)
-            .map(|_| FanCtl { desired: Desired::Auto, range: None, last_write: None, reapplies: Vec::new(), warned: false })
+            .map(|_| FanCtl {
+                desired: Desired::Auto,
+                range: None,
+                last_write: None,
+                reapplies: Vec::new(),
+                warned: false,
+            })
             .collect();
         Controller { fans, guard, guard_active: false, hot_since: None, cool_since: None }
     }

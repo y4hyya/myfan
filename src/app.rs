@@ -324,7 +324,9 @@ impl App {
 
 pub fn notice_text(notice: &Notice) -> String {
     match notice {
-        Notice::LeftoverReset { fan } => format!("Fan {} was left in manual by an earlier session. Back on auto.", fan + 1),
+        Notice::LeftoverReset { fan } => {
+            format!("Fan {} was left in manual by an earlier session. Back on auto.", fan + 1)
+        }
         Notice::GuardOn => "Thermal guard: fans at max until things cool down.".into(),
         Notice::GuardOff => "Thermal guard off. Back to your setting.".into(),
         Notice::Overridden { fan } => format!("macOS keeps taking Fan {} back.", fan + 1),

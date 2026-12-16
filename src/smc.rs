@@ -15,10 +15,7 @@ pub const fn fourcc(s: &[u8; 4]) -> FourCC {
 }
 
 pub fn fourcc_to_string(k: FourCC) -> String {
-    k.to_be_bytes()
-        .iter()
-        .map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '?' })
-        .collect()
+    k.to_be_bytes().iter().map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '?' }).collect()
 }
 
 pub const TYPE_FLT: FourCC = fourcc(b"flt ");
@@ -72,12 +69,9 @@ impl fmt::Display for SmcError {
             SmcError::KeyNotFound(k) => write!(f, "SMC key {} not found", fourcc_to_string(*k)),
             SmcError::Call(kr) => write!(f, "SMC call failed (0x{:08x})", *kr as u32),
             SmcError::Status(s) => write!(f, "SMC returned status 0x{s:02x}"),
-            SmcError::Type { key, found } => write!(
-                f,
-                "SMC key {} has unexpected type {}",
-                fourcc_to_string(*key),
-                fourcc_to_string(*found)
-            ),
+            SmcError::Type { key, found } => {
+                write!(f, "SMC key {} has unexpected type {}", fourcc_to_string(*key), fourcc_to_string(*found))
+            }
         }
     }
 }
@@ -221,11 +215,8 @@ impl Smc {
         }
         let out = self.call(&SmcParam { key, data8: CMD_READ_KEYINFO, ..Default::default() })?;
         check_status(key, out.result)?;
-        let info = KeyInfo {
-            size: out.key_info.size,
-            data_type: out.key_info.data_type,
-            attributes: out.key_info.attributes,
-        };
+        let info =
+            KeyInfo { size: out.key_info.size, data_type: out.key_info.data_type, attributes: out.key_info.attributes };
         self.cache.insert(key, info);
         Ok(info)
     }

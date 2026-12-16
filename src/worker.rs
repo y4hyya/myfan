@@ -375,7 +375,11 @@ mod tests {
         let log = Arc::new(Mutex::new(Vec::new()));
         let worker = Worker::spawn(Box::new(Recorder { log: Arc::clone(&log) }), GuardConfig::with_threshold(100.0));
         for step in 0..50 {
-            worker.send(Command::Set { fans: vec![0], desired: Desired::Manual(3000.0 + step as f32 * 10.0), seq: step + 1 });
+            worker.send(Command::Set {
+                fans: vec![0],
+                desired: Desired::Manual(3000.0 + step as f32 * 10.0),
+                seq: step + 1,
+            });
         }
         collect_for(&worker, Duration::from_millis(100));
         worker.shutdown();

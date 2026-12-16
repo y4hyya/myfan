@@ -10,9 +10,9 @@ use super::digits;
 use super::gauge::{FanGauge, History};
 use super::rotor::Rotor;
 use super::theme::{self, Theme};
+use crate::anim::rotor_speed;
 use crate::app::App;
 use crate::hw::FanMode;
-use crate::anim::rotor_speed;
 use crate::units;
 
 /// Narrower than this and the big digits give way to one plain line.
@@ -97,7 +97,10 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &App, fan: usize, theme: &Theme
         .border_type(BorderType::Rounded)
         .border_style(style(if active { theme::BORDER_ACTIVE } else { theme::BORDER }))
         .title(Line::from(vec![" ".into(), title, " ".into()]))
-        .title(Line::from(Span::styled(format!(" {badge} "), style(badge_rgb).add_modifier(Modifier::BOLD))).right_aligned());
+        .title(
+            Line::from(Span::styled(format!(" {badge} "), style(badge_rgb).add_modifier(Modifier::BOLD)))
+                .right_aligned(),
+        );
     let inner = block.inner(area);
     block.render(area, buf);
 
@@ -113,7 +116,8 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &App, fan: usize, theme: &Theme
     let (min, max) = (reading.min, reading.max);
     let heat = theme::heat(view.frac());
     if let Some(r) = l.rotor {
-        Rotor { phase: view.phase, speed: rotor_speed(view.frac(), view.rpm.pos), frac: view.frac(), theme }.render(r, buf);
+        Rotor { phase: view.phase, speed: rotor_speed(view.frac(), view.rpm.pos), frac: view.frac(), theme }
+            .render(r, buf);
     }
     let shown = (view.rpm.pos.max(0.0) / 10.0).round() as u32 * 10;
 

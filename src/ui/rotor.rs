@@ -23,7 +23,8 @@ const BLADE_ROOT: f32 = 0.27;
 const BLADE_TIP: f32 = 0.93;
 const SHROUD: f32 = 0.35;
 /// 4×4 ordered dither: the trail thins out like a smear instead of a solid wedge.
-const BAYER: [[f32; 4]; 4] = [[0.0, 8.0, 2.0, 10.0], [12.0, 4.0, 14.0, 6.0], [3.0, 11.0, 1.0, 9.0], [15.0, 7.0, 13.0, 5.0]];
+const BAYER: [[f32; 4]; 4] =
+    [[0.0, 8.0, 2.0, 10.0], [12.0, 4.0, 14.0, 6.0], [3.0, 11.0, 1.0, 9.0], [15.0, 7.0, 13.0, 5.0]];
 
 /// The braille bit for the dot at column `dx` (0–1) and row `dy` (0–3) of a cell.
 pub fn dot_bit(dx: usize, dy: usize) -> u8 {

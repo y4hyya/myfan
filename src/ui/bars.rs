@@ -30,7 +30,13 @@ fn temp_color(celsius: f32) -> Rgb {
     theme::heat(fraction(celsius, 40.0, 100.0))
 }
 
-fn temp_spans<'a>(name: &'a str, value: Option<f32>, history: &VecDeque<f32>, spark: bool, theme: &Theme) -> Vec<Span<'a>> {
+fn temp_spans<'a>(
+    name: &'a str,
+    value: Option<f32>,
+    history: &VecDeque<f32>,
+    spark: bool,
+    theme: &Theme,
+) -> Vec<Span<'a>> {
     let rgb = value.map_or(theme::DIM, temp_color);
     let mut spans = vec![
         Span::styled(format!("{name} "), Style::new().fg(theme.color(theme::DIM))),

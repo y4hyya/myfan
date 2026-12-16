@@ -54,11 +54,7 @@ fn row(label: &str, r: &FanReading) {
         FanMode::Auto => "auto",
         FanMode::Manual => "manual",
     };
-    println!(
-        "{label:>8}   mode {mode:<6}   target {:>5}   actual {:>5}",
-        units::rpm(r.target),
-        units::rpm(r.actual)
-    );
+    println!("{label:>8}   mode {mode:<6}   target {:>5}   actual {:>5}", units::rpm(r.target), units::rpm(r.actual));
 }
 
 /// Sleeps one second in small steps; returns true if a stop signal arrived.

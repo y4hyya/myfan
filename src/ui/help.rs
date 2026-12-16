@@ -25,17 +25,15 @@ pub fn render(buf: &mut Buffer, area: Rect, theme: &Theme) -> Rect {
     let width = 50.min(area.width);
     let height = (KEYS.len() + NOTES.len() + 5) as u16;
     let height = height.min(area.height);
-    let rect = Rect {
-        x: area.x + (area.width - width) / 2,
-        y: area.y + (area.height - height) / 2,
-        width,
-        height,
-    };
+    let rect = Rect { x: area.x + (area.width - width) / 2, y: area.y + (area.height - height) / 2, width, height };
     Clear.render(rect, buf);
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(theme.color(theme::BORDER_ACTIVE)))
-        .title(Line::from(Span::styled(" Keys ", Style::new().fg(theme.color(theme::TEXT)).add_modifier(Modifier::BOLD))));
+        .title(Line::from(Span::styled(
+            " Keys ",
+            Style::new().fg(theme.color(theme::TEXT)).add_modifier(Modifier::BOLD),
+        )));
     let inner = block.inner(rect);
     block.render(rect, buf);
     let mut y = inner.y + 1;
