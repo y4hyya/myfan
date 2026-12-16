@@ -7,7 +7,9 @@ use crate::hw::{FanMode, Hardware, SmcHardware, fan_list, is_root};
 use crate::{safety, units};
 
 #[derive(Debug, Parser)]
-#[command(name = "myfan", version, about = "Watch and drive your Mac's fans")]
+// Top-level options only apply to the dashboard; with a subcommand they are an error, so
+// `--demo selftest` can never quietly drive the real fans.
+#[command(name = "myfan", version, about = "Watch and drive your Mac's fans", args_conflicts_with_subcommands = true)]
 pub struct Cli {
     #[command(subcommand)]
     pub cmd: Option<Cmd>,
@@ -110,6 +112,13 @@ mod tests {
             Some(Cmd::Selftest { fan, rpm, seconds }) => assert_eq!((fan, rpm, seconds), (1, 5000.0, 10)),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn cli_rejects_demo_with_subcommands() {
+        assert!(Cli::try_parse_from(["myfan", "--demo", "selftest"]).is_err(), "--demo must never reach real fans");
+        assert!(Cli::try_parse_from(["myfan", "--demo", "reset"]).is_err());
+        assert!(Cli::try_parse_from(["myfan", "--demo"]).is_ok());
     }
 
     #[test]
