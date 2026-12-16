@@ -12,7 +12,7 @@ use ratatui::crossterm::event::{self, Event};
 use crate::app::{App, UiEvent};
 use crate::cli::Cli;
 use crate::control::GuardConfig;
-use crate::hw::{Hardware, SimHardware, SmcHardware};
+use crate::hw::{Hardware, SimHardware, SmcHardware, fan_list};
 use crate::safety;
 use crate::ui::fx::{Fx, QUIT_MS};
 use crate::ui::{self, theme::Theme};
@@ -38,8 +38,11 @@ pub fn run(cli: &Cli) -> Result<()> {
     let mut terminal = ratatui::try_init()?;
     let result = event_loop(&mut terminal, &mut app, &worker, &stop, cli.fps, &theme);
     // Joins the hardware thread, which hands every fan back to macOS.
-    worker.shutdown();
+    let unrestored = worker.shutdown();
     ratatui::restore();
+    if !unrestored.is_empty() {
+        bail!("{} may still be in manual mode. Run: sudo myfan reset", fan_list(&unrestored));
+    }
     result
 }
 

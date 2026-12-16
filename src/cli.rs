@@ -3,7 +3,7 @@
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 
-use crate::hw::{FanMode, Hardware, SmcHardware, is_root};
+use crate::hw::{FanMode, Hardware, SmcHardware, fan_list, is_root};
 use crate::{safety, units};
 
 #[derive(Debug, Parser)]
@@ -84,14 +84,9 @@ pub fn reset() -> Result<()> {
         bail!("reset needs root. Run: sudo myfan reset");
     }
     let count = safety::restore_all_auto()?;
-    let fans: Vec<String> = (1..=count).map(|n| format!("Fan {n}")).collect();
-    let names = match fans.len() {
-        0 => "No fans".to_string(),
-        1 => fans[0].clone(),
-        n => format!("{} and {}", fans[..n - 1].join(", "), fans[n - 1]),
-    };
+    let fans: Vec<usize> = (0..count).collect();
     let verb = if count == 1 { "is" } else { "are" };
-    println!("{names} {verb} back on automatic control.");
+    println!("{} {verb} back on automatic control.", fan_list(&fans));
     Ok(())
 }
 

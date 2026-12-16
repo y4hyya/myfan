@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use anyhow::{Result, bail};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-use crate::hw::{Hardware, SmcHardware};
+use crate::hw::{Hardware, SmcHardware, fan_list, hand_back};
 
 /// Opens a fresh SMC connection and sets every fan to auto. Returns the fan count.
 pub fn restore_all_auto() -> Result<usize> {
@@ -15,16 +15,8 @@ pub fn restore_all_auto() -> Result<usize> {
         bail!("can't change fan modes without root");
     }
     let count = hw.fan_count();
-    let mut first_error = None;
-    for fan in 0..count {
-        if let Err(e) = hw.set_auto(fan) {
-            first_error.get_or_insert(e);
-        }
-    }
-    match first_error {
-        Some(e) => Err(e),
-        None => Ok(count),
-    }
+    let failed: Vec<usize> = (0..count).filter(|&fan| hand_back(&mut hw, fan).is_err()).collect();
+    if failed.is_empty() { Ok(count) } else { bail!("{} would not go back to auto", fan_list(&failed)) }
 }
 
 /// On panic, hand the fans back to macOS before the usual panic output.

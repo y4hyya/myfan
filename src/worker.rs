@@ -1,13 +1,13 @@
 //! The hardware thread: owns the fans, polls them and applies the control policy.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::control::{Action, Controller, Desired, GuardConfig, Notice};
-use crate::hw::{FanReading, Hardware, Temps};
+use crate::hw::{FanReading, Hardware, Temps, hand_back};
 
 pub const FAN_PERIOD: Duration = Duration::from_millis(250);
 pub const TEMP_PERIOD: Duration = Duration::from_secs(1);
@@ -41,6 +41,8 @@ pub struct Worker {
     rx: Receiver<Snapshot>,
     handle: Option<JoinHandle<()>>,
     done: Arc<AtomicBool>,
+    /// Fans the thread could not hand back on its way out.
+    unrestored: Arc<Mutex<Vec<usize>>>,
 }
 
 /// Flips `done` when the thread ends, after the fans were handed back (also on unwind).
@@ -60,14 +62,16 @@ impl Worker {
         let (snap_tx, rx) = mpsc::channel();
         let done = Arc::new(AtomicBool::new(false));
         let mark = MarkDone(Arc::clone(&done));
+        let unrestored = Arc::new(Mutex::new(Vec::new()));
+        let owned = Owned { hw, unrestored: Arc::clone(&unrestored) };
         let handle = thread::Builder::new()
             .name("myfan-hw".into())
             .spawn(move || {
                 let _mark = mark;
-                run(hw, guard, cmd_rx, snap_tx, &stop);
+                run(owned, guard, cmd_rx, snap_tx, &stop);
             })
             .expect("spawn the hardware thread");
-        Worker { tx, rx, handle: Some(handle), done }
+        Worker { tx, rx, handle: Some(handle), done, unrestored }
     }
 
     /// Set once the thread has finished and handed the fans back.
@@ -93,9 +97,11 @@ impl Worker {
         let _ = self.tx.send(Msg::Stop);
     }
 
-    /// Stops the thread and waits for it to hand every fan back to auto.
-    pub fn shutdown(mut self) {
+    /// Stops the thread and waits for it to hand every fan back to auto. Returns the fans it
+    /// could not hand back (empty when all is well).
+    pub fn shutdown(mut self) -> Vec<usize> {
         self.stop();
+        self.unrestored.lock().map(|fans| fans.clone()).unwrap_or_default()
     }
 
     fn stop(&mut self) {
@@ -112,15 +118,22 @@ impl Drop for Worker {
     }
 }
 
-/// Owns the hardware; dropping it (normal exit or unwind) hands every fan back to auto.
-struct Owned(Box<dyn Hardware>);
+/// Owns the hardware; dropping it (normal exit or unwind) hands every fan back to auto, with
+/// retries, and records any fan that would not go.
+struct Owned {
+    hw: Box<dyn Hardware>,
+    unrestored: Arc<Mutex<Vec<usize>>>,
+}
 
 impl Drop for Owned {
     fn drop(&mut self) {
-        if self.0.can_write() {
-            for fan in 0..self.0.fan_count() {
-                let _ = self.0.set_auto(fan);
-            }
+        if !self.hw.can_write() {
+            return;
+        }
+        let failed: Vec<usize> =
+            (0..self.hw.fan_count()).filter(|&fan| hand_back(self.hw.as_mut(), fan).is_err()).collect();
+        if let Ok(mut slot) = self.unrestored.lock() {
+            *slot = failed;
         }
     }
 }
@@ -164,9 +177,8 @@ impl Poller {
     }
 }
 
-fn run(hw: Box<dyn Hardware>, guard: GuardConfig, rx: Receiver<Msg>, tx: Sender<Snapshot>, stop: &AtomicBool) {
-    let mut owned = Owned(hw);
-    let hw = owned.0.as_mut();
+fn run(mut owned: Owned, guard: GuardConfig, rx: Receiver<Msg>, tx: Sender<Snapshot>, stop: &AtomicBool) {
+    let hw = owned.hw.as_mut();
     let count = hw.fan_count();
     let writable = hw.can_write();
     let mut ctl = Controller::new(count, guard);
@@ -421,6 +433,40 @@ mod tests {
         let manual_at = log.iter().position(|l| l == "manual 1 4000").expect("manual write");
         let tail = &log[manual_at..];
         assert!(tail.contains(&"auto 0".to_string()) && tail.contains(&"auto 1".to_string()), "{log:?}");
+    }
+
+    /// Takes manual fine, refuses to go back to auto.
+    struct Refuser;
+
+    impl Hardware for Refuser {
+        fn fan_count(&self) -> usize {
+            2
+        }
+        fn read_fan(&mut self, _fan: usize) -> Result<FanReading> {
+            Ok(FanReading { actual: 4000.0, min: 2317.0, max: 7826.0, target: 4000.0, mode: FanMode::Manual })
+        }
+        fn read_temps(&mut self) -> Result<Temps> {
+            Ok(Temps::default())
+        }
+        fn set_manual(&mut self, _fan: usize, _rpm: f32) -> Result<()> {
+            Ok(())
+        }
+        fn set_auto(&mut self, _fan: usize) -> Result<()> {
+            bail!("SMC busy")
+        }
+        fn can_write(&self) -> bool {
+            true
+        }
+        fn label(&self) -> String {
+            "refuser".into()
+        }
+    }
+
+    #[test]
+    fn worker_reports_failed_restore() {
+        let worker = Worker::spawn(Box::new(Refuser), GuardConfig::with_threshold(100.0), flag());
+        collect_for(&worker, Duration::from_millis(100));
+        assert_eq!(worker.shutdown(), vec![0, 1]);
     }
 
     #[test]

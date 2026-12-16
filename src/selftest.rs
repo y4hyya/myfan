@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
-use crate::hw::{FanMode, FanReading, Hardware, SmcHardware, clamp_rpm, is_root};
+use crate::hw::{FanMode, FanReading, Hardware, SmcHardware, clamp_rpm, hand_back, is_root};
 use crate::{safety, units};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,16 +35,18 @@ struct RestoreGuard<'a> {
 }
 
 impl RestoreGuard<'_> {
+    /// Stays armed until the hand-back is confirmed, so Drop tries again if this fails.
     fn restore(&mut self) -> Result<()> {
+        hand_back(self.hw, self.fan)?;
         self.armed = false;
-        self.hw.set_auto(self.fan)
+        Ok(())
     }
 }
 
 impl Drop for RestoreGuard<'_> {
     fn drop(&mut self) {
-        if self.armed {
-            let _ = self.hw.set_auto(self.fan);
+        if self.armed && hand_back(self.hw, self.fan).is_err() {
+            eprintln!("Fan {} may still be in manual mode. Run: sudo myfan reset", self.fan + 1);
         }
     }
 }
@@ -107,7 +109,7 @@ pub fn run(fan_number: usize, rpm: f32, seconds: u32) -> Result<()> {
         }
     }
 
-    guard.restore().context("handing the fan back to macOS")?;
+    guard.restore().with_context(|| format!("Fan {fan_number} may still be in manual mode. Run: sudo myfan reset"))?;
     println!("Back on auto:");
     for s in 1..=3 {
         if wait_one_second(&stop) {
