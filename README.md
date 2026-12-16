@@ -3,35 +3,11 @@
 A terminal dashboard for watching and driving a MacBook Pro's fans, built with
 [ratatui](https://ratatui.rs) and [tachyonfx](https://github.com/junkdog/tachyonfx).
 
-```
- myfan   Simulated fans  DEMO                 CPU 48 °C ▆▅▄▃▁   GPU 41 °C ▅▄▄▂▁
+![myfan watching the two fans of an M5 Pro MacBook Pro](docs/screenshot.png)
 
-╭ ● FAN 1 ───────────────────── MANUAL ╮╭ ○ FAN 2 ─────────────────────── AUTO ╮
-│             ⢀⡤⠖⠚⠉⢍⢭⣭⣗⣲⢤⡀             ││             ⢀⡤⠖⠚⠩⣭⣭⣭⡓⠲⢤⡀             │
-│           ⣠⠞⠁     ⠝⢿⣿⣿ ⠈⠳⣄           ││           ⣠⠞⠁    ⠘⢿⣿⣧  ⠈⠳⣄           │
-│          ⡴⣱⣿⣿⣷⣦⣄  ⠁⢽⣿⣿   ⠈⢦          ││          ⡴⣡⣤⣄⣀⡀   ⠘⣿⣿    ⠈⢦          │
-│         ⣸⢹⠟⠝⠝⠝⠟⢿⡷⠄ ⢽⣿⠇   ⢄⢍⣇         ││         ⣸⣹⣿⣿⠿⢿⣿⣷⡄  ⢿⠏   ⢀⣼⣏⣇         │
-│         ⡇⠁⠁     ⣴⣿⣿⣦⠁  ⢄⣵⣽⣿⢸         ││         ⡇⠉⠁    ⠈⣴⣿⣿⣦  ⣀⣴⣿⣿⡿⢸         │
-│         ⡇   ⣠⣶⣿⠇⠻⣿⣿⠟⣰⣷⣿⣿⣿⡿⠟⢸         ││         ⡇    ⣠⣴⡆⠻⣿⣿⠟⠸⠿⠿⠟⠛⠉ ⢸         │
-│         ⢹⡀⢠⣾⣿⣿⠅⠁ ⣶⣔⠄ ⠈⠉⠉  ⢀⡏         ││         ⢹⡀  ⣼⣿⡟  ⢰⣶⡀      ⢀⡏         │
-│          ⠳⡹⣿⣿⠅⠁  ⢿⣿⣷⢅⢄   ⢀⠞          ││          ⠳⡀⣸⣿⣿⠁   ⢿⣿⣦⣄⡀  ⢀⠞          │
-│           ⠙⢮⡛⠅⠁  ⠈⢿⣿⣿⣷⡵⢕⡵⠋           ││           ⠙⢮⡻⢿     ⠙⢿⣿⡿⢟⡵⠋           │
-│             ⠈⠓⠧⢤⣀⣀⣀⣙⡯⠽⠚⠁             ││             ⠈⠓⠦⢤⣀⣀⣀⣀⡤⠼⠚⠁             │
-│                                      ││                                      │
-│         ╻ ╻ ┏━╸ ╺━┓ ┏━┓              ││         ╺━┓ ╺━┓ ╻ ╻ ┏━┓              │
-│         ┗━┫ ┣━┓ ┏━┛ ┃ ┃              ││         ┏━┛  ━┫ ┗━┫ ┃ ┃              │
-│           ╹ ┗━┛ ┗━╸ ┗━┛ rpm          ││         ┗━╸ ╺━┛   ╹ ┗━┛ rpm          │
-│                                      ││                                      │
-│  ━━━━━━━━━━━━━━━━━┃────────────────  ││  ┃─────────────────────────────────  │
-│  2,317      target 5,072      7,826  ││  2,317      target 2,317      7,826  │
-│                                      ││                                      │
-│              ▁▁▁▁▁▁▁▁▂▃▃▄▅▅▆▆▆▆▇▇▇▇  ││              ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁  │
-╰──────────────────────────────────────╯╰──────────────────────────────────────╯
- ←→ fan  b both  ↑↓ ±100 rpm  1-5 level  0 auto  ? help  q quit
-```
-
-That's `--demo` in an 80×24 terminal. The rotors spin with the real rpm, numbers and bars glide instead of jumping, and the colors
-run teal → amber → red with fan speed.
+The rotors spin with the real rpm, numbers and bars glide instead of jumping, and the colors
+run teal → amber → red with fan speed. Built and tested on a MacBook Pro with an M5 Pro
+(Mac17,9) on macOS 27.
 
 ## Run
 
