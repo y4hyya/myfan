@@ -7,6 +7,8 @@ description = "Watch and drive your Mac's fans from the terminal"
 publish = false
 
 [dependencies]
+anyhow = "1"
+libc = "0.2"
 
 [profile.release]
 lto = "thin"
