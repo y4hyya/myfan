@@ -107,6 +107,12 @@ Changes apply immediately and are always clamped to the fan's own min/max.
   setting. It only ever adds cooling.
 - If macOS takes a fan back while the user holds it in manual, the app re-applies the setting and
   warns when that keeps happening.
+- Added after the final review: a closed terminal can wedge crossterm's input reader, so the
+  hardware thread watches the shutdown flag itself and a watchdog thread ends the process once the
+  fans are handed back. Hand-backs retry three times and confirm by reading the mode; a failure is
+  reported on exit with the `sudo myfan reset` hint. A failed target write rolls the fan back to
+  auto, retries back off (2–30 s) without counting as a macOS override, and the card shows
+  `WRITE FAILED`. `--demo` cannot be combined with a subcommand.
 
 ## Architecture
 
