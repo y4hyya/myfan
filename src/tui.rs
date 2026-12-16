@@ -1,6 +1,8 @@
 //! The terminal loop: keys in, snapshots in, frames out.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
@@ -29,7 +31,8 @@ pub fn run(cli: &Cli) -> Result<()> {
     }
     let stop = safety::shutdown_flag()?;
     let mut app = App::new(hw.label(), hw.fan_count(), writable, cli.demo, !cli.no_anim);
-    let worker = Worker::spawn(hw, GuardConfig::with_threshold(cli.guard));
+    let worker = Worker::spawn(hw, GuardConfig::with_threshold(cli.guard), stop.clone());
+    spawn_watchdog(stop.clone(), worker.done_flag(), !cli.demo && writable);
     let theme = Theme::detect();
 
     let mut terminal = ratatui::try_init()?;
@@ -38,6 +41,28 @@ pub fn run(cli: &Cli) -> Result<()> {
     worker.shutdown();
     ratatui::restore();
     result
+}
+
+/// A closed terminal can wedge crossterm's input reader for good, so the UI thread can't be
+/// trusted to notice a signal. This thread can: once a signal arrives it waits for the hardware
+/// thread to hand the fans back (or does it itself), gives the normal exit a moment, then ends
+/// the process.
+fn spawn_watchdog(stop: Arc<AtomicBool>, done: Arc<AtomicBool>, real_fans: bool) {
+    let _ = thread::Builder::new().name("myfan-watchdog".into()).spawn(move || {
+        while !stop.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(50));
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !done.load(Ordering::SeqCst) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        if !done.load(Ordering::SeqCst) && real_fans {
+            let _ = safety::restore_all_auto();
+        }
+        thread::sleep(Duration::from_millis(500));
+        ratatui::restore();
+        std::process::exit(1);
+    });
 }
 
 fn event_loop(
@@ -73,7 +98,8 @@ fn event_loop(
         for snapshot in worker.drain() {
             app.on_snapshot(snapshot);
         }
-        if quit_at.is_none() && !worker.is_alive() {
+        // On a signal the hardware thread stops by itself; only an unexpected stop is an error.
+        if !app.quit && !worker.is_alive() {
             bail!("the hardware thread stopped unexpectedly; the fans were handed back to macOS");
         }
 
