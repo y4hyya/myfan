@@ -9,20 +9,34 @@ The rotors spin with the real rpm, numbers and bars glide instead of jumping, an
 run teal → amber → red with fan speed. Built and tested on a MacBook Pro with an M5 Pro
 (Mac17,9) on macOS 27.
 
+## Install
+
+Needs macOS and Rust ([rustup](https://rustup.rs)).
+
+```sh
+cargo install --locked --git https://github.com/y4hyya/myfan
+```
+
+From a clone of this repo, `cargo install --locked --path .` does the same (the `.` is the repo
+folder). Either way `myfan` lands in `~/.cargo/bin`, which rustup already put on your PATH.
+
 ## Run
 
 ```sh
-cargo build --release
-
-./target/release/myfan            # watch only (no sudo needed)
-sudo ./target/release/myfan       # watch and drive the fans
-./target/release/myfan --demo     # simulated fans, try the UI anywhere
+myfan              # watch only (no sudo needed)
+sudo myfan         # watch and drive the fans
+myfan --demo       # simulated fans, try the UI anywhere
+myfan --help
 ```
 
 Changing fan speed needs root; reading doesn't. Without sudo the dashboard says `READ-ONLY`.
 
-To put it on your PATH: `cargo install --path .`, then `sudo ~/.cargo/bin/myfan`
-(sudo doesn't search `~/.cargo/bin`).
+`sudo myfan` works because sudo on macOS keeps your PATH. If yours answers `command not found`,
+run `sudo "$(which myfan)"`, or put a root-owned copy where sudo looks (re-run after updates):
+`sudo install -m 755 ~/.cargo/bin/myfan /usr/local/bin/myfan`.
+
+To update, run the install command again (add `--force` if it says it's already installed).
+To remove: `cargo uninstall myfan`.
 
 | Command | What it does |
 |---|---|
