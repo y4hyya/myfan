@@ -84,6 +84,10 @@ mod tests {
     use crate::worker::Snapshot;
 
     fn app(writable: bool) -> App {
+        app_with(writable, vec![false, false])
+    }
+
+    fn app_with(writable: bool, failing: Vec<bool>) -> App {
         let mut app = App::new("Apple M5 Pro · Mac17,9".into(), 2, writable, false, true);
         let r = |actual| Some(FanReading { actual, min: 2317.0, max: 7826.0, target: 2317.0, mode: FanMode::Auto });
         app.on_snapshot(Snapshot {
@@ -93,6 +97,7 @@ mod tests {
             notices: vec![],
             guard_active: false,
             applied_seq: 0,
+            failing,
         });
         app
     }
@@ -147,6 +152,13 @@ mod tests {
         let (screen, areas) = render(&app, 100, 30);
         assert!(areas.help.is_some());
         assert!(screen.contains("back to auto"), "{screen}");
+    }
+
+    #[test]
+    fn failing_fan_shows_write_failed() {
+        let (screen, _) = render(&app_with(true, vec![true, false]), 100, 30);
+        assert!(screen.contains("WRITE FAILED"), "{screen}");
+        assert!(!render(&app(true), 100, 30).0.contains("WRITE FAILED"));
     }
 
     #[test]

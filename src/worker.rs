@@ -29,6 +29,8 @@ pub struct Snapshot {
     pub guard_active: bool,
     /// Highest command `seq` applied before this snapshot was taken.
     pub applied_seq: u64,
+    /// Per fan: the last write to it failed.
+    pub failing: Vec<bool>,
 }
 
 enum Msg {
@@ -164,14 +166,21 @@ impl Poller {
             .collect()
     }
 
-    fn apply(&mut self, hw: &mut dyn Hardware, actions: Vec<Action>) {
+    /// Writes each action and tells the controller how it went. A failure is announced once
+    /// per streak, not on every retry.
+    fn apply(&mut self, hw: &mut dyn Hardware, ctl: &mut Controller, actions: Vec<Action>) {
         for action in actions {
-            let result = match action {
-                Action::SetManual { fan, rpm } => hw.set_manual(fan, rpm),
-                Action::SetAuto { fan } => hw.set_auto(fan),
+            let (fan, result) = match action {
+                Action::SetManual { fan, rpm } => (fan, hw.set_manual(fan, rpm)),
+                Action::SetAuto { fan } => (fan, hw.set_auto(fan)),
             };
-            if let Err(e) = result {
-                self.notices.push(Notice::WriteFailed(format!("{e:#}")));
+            match result {
+                Ok(()) => ctl.write_ok(fan),
+                Err(e) => {
+                    if ctl.write_failed(fan, Instant::now()) {
+                        self.notices.push(Notice::WriteFailed(format!("Fan {}: {e:#}", fan + 1)));
+                    }
+                }
             }
         }
     }
@@ -188,7 +197,7 @@ fn run(mut owned: Owned, guard: GuardConfig, rx: Receiver<Msg>, tx: Sender<Snaps
     if writable {
         let (actions, notices) = ctl.startup(&readings);
         poll.notices.extend(notices);
-        poll.apply(hw, actions);
+        poll.apply(hw, &mut ctl, actions);
     }
     let mut fresh_temps = read_temps(hw, &mut poll);
     let mut applied_seq = 0;
@@ -205,6 +214,7 @@ fn run(mut owned: Owned, guard: GuardConfig, rx: Receiver<Msg>, tx: Sender<Snaps
                 notices: std::mem::take(&mut poll.notices),
                 guard_active: ctl.guard_active(),
                 applied_seq,
+                failing: (0..count).map(|fan| ctl.failing(fan)).collect(),
             };
             let _ = tx.send(snapshot);
             send = false;
@@ -239,7 +249,7 @@ fn run(mut owned: Owned, guard: GuardConfig, rx: Receiver<Msg>, tx: Sender<Snaps
                     for (fan, desired) in latest.into_iter().enumerate() {
                         if let Some(desired) = desired {
                             let actions = ctl.request(fan, desired, now);
-                            poll.apply(hw, actions);
+                            poll.apply(hw, &mut ctl, actions);
                         }
                     }
                     send = true;
@@ -257,7 +267,7 @@ fn run(mut owned: Owned, guard: GuardConfig, rx: Receiver<Msg>, tx: Sender<Snaps
             if writable {
                 let (actions, notices) = ctl.on_fans(&readings, now);
                 poll.notices.extend(notices);
-                poll.apply(hw, actions);
+                poll.apply(hw, &mut ctl, actions);
             }
             next_fans = now + FAN_PERIOD;
             send = true;
@@ -267,7 +277,7 @@ fn run(mut owned: Owned, guard: GuardConfig, rx: Receiver<Msg>, tx: Sender<Snaps
             if writable && let Some(temps) = fresh_temps {
                 let (actions, notices) = ctl.on_temps(temps, now);
                 poll.notices.extend(notices);
-                poll.apply(hw, actions);
+                poll.apply(hw, &mut ctl, actions);
             }
             next_temps = now + TEMP_PERIOD;
             send = true;
@@ -460,6 +470,46 @@ mod tests {
         fn label(&self) -> String {
             "refuser".into()
         }
+    }
+
+    /// Reads fine, rejects every write.
+    struct ReadOnlySmc;
+
+    impl Hardware for ReadOnlySmc {
+        fn fan_count(&self) -> usize {
+            1
+        }
+        fn read_fan(&mut self, _fan: usize) -> Result<FanReading> {
+            Ok(FanReading { actual: 2400.0, min: 2317.0, max: 7826.0, target: 2317.0, mode: FanMode::Auto })
+        }
+        fn read_temps(&mut self) -> Result<Temps> {
+            Ok(Temps::default())
+        }
+        fn set_manual(&mut self, _fan: usize, _rpm: f32) -> Result<()> {
+            bail!("SMC said no")
+        }
+        fn set_auto(&mut self, _fan: usize) -> Result<()> {
+            Ok(())
+        }
+        fn can_write(&self) -> bool {
+            true
+        }
+        fn label(&self) -> String {
+            "read-only smc".into()
+        }
+    }
+
+    #[test]
+    fn write_failures_are_reported_once_per_streak() {
+        let worker = Worker::spawn(Box::new(ReadOnlySmc), GuardConfig::with_threshold(100.0), flag());
+        worker.send(Command::Set { fans: vec![0], desired: Desired::Manual(4000.0), seq: 1 });
+        let snaps = collect_for(&worker, Duration::from_millis(3200));
+        let notices: Vec<&Notice> = snaps.iter().flat_map(|s| &s.notices).collect();
+        let failed = notices.iter().filter(|n| matches!(n, Notice::WriteFailed(_))).count();
+        let overridden = notices.iter().filter(|n| matches!(n, Notice::Overridden { .. })).count();
+        assert_eq!((failed, overridden), (1, 0), "{notices:?}");
+        assert!(snaps.last().expect("snapshots").failing[0]);
+        worker.shutdown();
     }
 
     #[test]

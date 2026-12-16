@@ -51,6 +51,8 @@ pub struct FanView {
     pub tick: Spring,
     /// Rotor angle in radians.
     pub phase: f32,
+    /// The last write to this fan failed.
+    pub failing: bool,
 }
 
 impl FanView {
@@ -64,6 +66,7 @@ impl FanView {
             tick: Spring::new(0.0, TICK_OMEGA),
             // Start the rotors out of step so two fans never look cloned.
             phase: index as f32 * 0.9,
+            failing: false,
         }
     }
 
@@ -197,6 +200,7 @@ impl App {
             if fresh && let Some(&desired) = snap.desired.get(fan) {
                 view.desired = desired;
             }
+            view.failing = snap.failing.get(fan).copied().unwrap_or(false);
             view.retarget_tick(self.animate);
         }
         if let Some(temps) = snap.temps {
@@ -353,7 +357,8 @@ mod tests {
 
     fn snapshot(fans: Vec<Option<FanReading>>, notices: Vec<Notice>) -> Snapshot {
         let desired = fans.iter().map(|_| Desired::Auto).collect();
-        Snapshot { fans, desired, temps: None, notices, guard_active: false, applied_seq: 0 }
+        let failing = vec![false; fans.len()];
+        Snapshot { fans, desired, temps: None, notices, guard_active: false, applied_seq: 0, failing }
     }
 
     /// Two fans in auto at 2499 and 2600 rpm, writable.

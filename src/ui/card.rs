@@ -81,7 +81,9 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &App, fan: usize, theme: &Theme
     let manual = view.mode() == FanMode::Manual;
     let style = |rgb| Style::new().fg(theme.color(rgb));
 
-    let (badge, badge_rgb) = if app.guard_active && manual {
+    let (badge, badge_rgb) = if view.failing {
+        ("WRITE FAILED", theme::WARN)
+    } else if app.guard_active && manual {
         ("GUARD", theme::WARN)
     } else if manual {
         ("MANUAL", theme::MANUAL)

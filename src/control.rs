@@ -61,6 +61,9 @@ struct FanCtl {
     last_write: Option<Instant>,
     reapplies: Vec<Instant>,
     warned: bool,
+    /// Consecutive failed writes; while non-zero, retries back off and nothing counts as an override.
+    failures: u32,
+    retry_at: Option<Instant>,
 }
 
 pub struct Controller {
@@ -80,6 +83,8 @@ impl Controller {
                 last_write: None,
                 reapplies: Vec::new(),
                 warned: false,
+                failures: 0,
+                retry_at: None,
             })
             .collect();
         Controller { fans, guard, guard_active: false, hot_since: None, cool_since: None }
@@ -112,6 +117,8 @@ impl Controller {
         };
         ctl.reapplies.clear();
         ctl.warned = false;
+        ctl.failures = 0;
+        ctl.retry_at = None;
         vec![self.write(fan, now)]
     }
 
@@ -123,14 +130,18 @@ impl Controller {
             let Some(Some(reading)) = readings.get(fan) else { continue };
             let Desired::Manual(rpm) = self.effective(fan) else { continue };
             let ctl = &self.fans[fan];
-            if ctl.last_write.is_some_and(|t| now.duration_since(t) < GRACE) {
+            if ctl.last_write.is_some_and(|t| now.duration_since(t) < GRACE) || ctl.retry_at.is_some_and(|t| now < t) {
                 continue;
             }
             let drifted = reading.mode == FanMode::Auto || (reading.target - rpm).abs() > TARGET_TOLERANCE;
             if !drifted {
                 continue;
             }
+            let retrying_a_failure = ctl.failures > 0;
             actions.push(self.write(fan, now));
+            if retrying_a_failure {
+                continue;
+            }
             let ctl = &mut self.fans[fan];
             ctl.reapplies.retain(|&t| now.duration_since(t) <= OVERRIDE_WINDOW);
             ctl.reapplies.push(now);
@@ -176,6 +187,29 @@ impl Controller {
             self.cool_since = None;
         }
         (actions, notices)
+    }
+
+    /// The worker reports a failed write. Returns true when this starts a failure streak.
+    pub fn write_failed(&mut self, fan: usize, now: Instant) -> bool {
+        let Some(ctl) = self.fans.get_mut(fan) else { return false };
+        ctl.failures += 1;
+        // 2 s, 4 s, 8 s, 16 s, then every 30 s.
+        let backoff = (2u64 << (ctl.failures - 1).min(4)).min(30);
+        ctl.retry_at = Some(now + Duration::from_secs(backoff));
+        ctl.failures == 1
+    }
+
+    /// The worker reports a write that went through.
+    pub fn write_ok(&mut self, fan: usize) {
+        if let Some(ctl) = self.fans.get_mut(fan) {
+            ctl.failures = 0;
+            ctl.retry_at = None;
+        }
+    }
+
+    /// Whether the last write to this fan failed.
+    pub fn failing(&self, fan: usize) -> bool {
+        self.fans.get(fan).is_some_and(|f| f.failures > 0)
     }
 
     pub fn shutdown(&self) -> Vec<Action> {
@@ -300,6 +334,51 @@ mod tests {
         let (actions, notices) = c.on_fans(&readings, secs(t0, 6.0));
         assert_eq!(actions, vec![Action::SetManual { fan: 0, rpm: 4000.0 }]);
         assert_eq!(notices, vec![Notice::Overridden { fan: 0 }]);
+    }
+
+    #[test]
+    fn failed_writes_back_off_and_are_not_overrides() {
+        let mut c = controller();
+        let t0 = Instant::now();
+        c.request(0, Desired::Manual(4000.0), t0);
+        assert!(c.write_failed(0, t0), "first failure starts a streak");
+        assert!(c.failing(0));
+        let auto = [fan(FanMode::Auto, MIN), fan(FanMode::Auto, MIN)];
+
+        let (actions, _) = c.on_fans(&auto, secs(t0, 1.5));
+        assert!(actions.is_empty(), "backing off for 2 s");
+        let (actions, notices) = c.on_fans(&auto, secs(t0, 2.1));
+        assert_eq!(actions, vec![Action::SetManual { fan: 0, rpm: 4000.0 }]);
+        assert!(notices.is_empty());
+        assert!(!c.write_failed(0, secs(t0, 2.1)), "same streak");
+
+        let (actions, _) = c.on_fans(&auto, secs(t0, 5.0));
+        assert!(actions.is_empty(), "now backing off for 4 s");
+        let mut all_notices = Vec::new();
+        for s in [6.2, 20.0, 40.0, 80.0, 120.0] {
+            let (actions, notices) = c.on_fans(&auto, secs(t0, s));
+            all_notices.extend(notices);
+            if !actions.is_empty() {
+                c.write_failed(0, secs(t0, s));
+            }
+        }
+        assert!(all_notices.is_empty(), "our own failures are not macOS overrides: {all_notices:?}");
+
+        c.write_ok(0);
+        assert!(!c.failing(0));
+    }
+
+    #[test]
+    fn a_new_request_retries_right_away() {
+        let mut c = controller();
+        let t0 = Instant::now();
+        c.request(0, Desired::Manual(4000.0), t0);
+        c.write_failed(0, t0);
+        assert_eq!(
+            c.request(0, Desired::Manual(4500.0), secs(t0, 0.2)),
+            vec![Action::SetManual { fan: 0, rpm: 4500.0 }]
+        );
+        assert!(c.write_failed(0, secs(t0, 0.2)), "a fresh request starts a fresh streak");
     }
 
     #[test]

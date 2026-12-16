@@ -152,9 +152,14 @@ impl Hardware for SmcHardware {
         let min = self.smc.read_number(k.min)? as f32;
         let max = self.smc.read_number(k.max)? as f32;
         let mode = k.mode.context("no mode key")?;
-        self.smc.write_u8(mode, 1).context("switching the fan to manual")?;
-        self.smc.write_f32(k.target, clamp_rpm(rpm, min, max)).context("setting the fan's target")?;
-        Ok(())
+        let smc = &mut self.smc;
+        write_manual(
+            |w| match w {
+                KeyWrite::Mode(v) => Ok(smc.write_u8(mode, v)?),
+                KeyWrite::Target(rpm) => Ok(smc.write_f32(k.target, rpm)?),
+            },
+            clamp_rpm(rpm, min, max),
+        )
     }
 
     fn set_auto(&mut self, fan: usize) -> Result<()> {
@@ -171,6 +176,23 @@ impl Hardware for SmcHardware {
     fn label(&self) -> String {
         self.label.clone()
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum KeyWrite {
+    Mode(u8),
+    Target(f32),
+}
+
+/// Manual mode first, then the target. If the target can't be written, the fan goes back to
+/// auto so it never sits in manual at a stale speed.
+fn write_manual(mut write: impl FnMut(KeyWrite) -> Result<()>, rpm: f32) -> Result<()> {
+    write(KeyWrite::Mode(1)).context("switching the fan to manual")?;
+    if let Err(e) = write(KeyWrite::Target(rpm)) {
+        let _ = write(KeyWrite::Mode(0));
+        return Err(e.context("setting the fan's target (it was handed back to auto)"));
+    }
+    Ok(())
 }
 
 fn sysctl_string(name: &str) -> Option<String> {
@@ -202,6 +224,39 @@ fn machine_label() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn recorded(fail_on: fn(KeyWrite) -> bool) -> (Result<()>, Vec<KeyWrite>) {
+        let mut log = Vec::new();
+        let result = write_manual(
+            |w| {
+                log.push(w);
+                if fail_on(w) { Err(anyhow::anyhow!("SMC said no")) } else { Ok(()) }
+            },
+            5000.0,
+        );
+        (result, log)
+    }
+
+    #[test]
+    fn manual_writes_mode_then_target() {
+        let (result, log) = recorded(|_| false);
+        assert!(result.is_ok());
+        assert_eq!(log, vec![KeyWrite::Mode(1), KeyWrite::Target(5000.0)]);
+    }
+
+    #[test]
+    fn target_failure_rolls_back_mode() {
+        let (result, log) = recorded(|w| matches!(w, KeyWrite::Target(_)));
+        assert!(result.is_err());
+        assert_eq!(log, vec![KeyWrite::Mode(1), KeyWrite::Target(5000.0), KeyWrite::Mode(0)]);
+    }
+
+    #[test]
+    fn mode_failure_stops_there() {
+        let (result, log) = recorded(|w| w == KeyWrite::Mode(1));
+        assert!(result.is_err());
+        assert_eq!(log, vec![KeyWrite::Mode(1)]);
+    }
 
     #[test]
     #[ignore = "needs the Mac's SMC"]
