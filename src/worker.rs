@@ -12,7 +12,8 @@ pub const TEMP_PERIOD: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    Set { fans: Vec<usize>, desired: Desired },
+    /// `seq` increases with every command, so the UI can ignore snapshots older than its wishes.
+    Set { fans: Vec<usize>, desired: Desired, seq: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +25,8 @@ pub struct Snapshot {
     pub temps: Option<Temps>,
     pub notices: Vec<Notice>,
     pub guard_active: bool,
+    /// Highest command `seq` applied before this snapshot was taken.
+    pub applied_seq: u64,
 }
 
 enum Msg {
@@ -147,6 +150,7 @@ fn run(hw: Box<dyn Hardware>, guard: GuardConfig, rx: Receiver<Msg>, tx: Sender<
         poll.apply(hw, actions);
     }
     let mut fresh_temps = read_temps(hw, &mut poll);
+    let mut applied_seq = 0;
     let mut send = true;
     let mut next_fans = Instant::now() + FAN_PERIOD;
     let mut next_temps = Instant::now() + TEMP_PERIOD;
@@ -159,6 +163,7 @@ fn run(hw: Box<dyn Hardware>, guard: GuardConfig, rx: Receiver<Msg>, tx: Sender<
                 temps: fresh_temps.take(),
                 notices: std::mem::take(&mut poll.notices),
                 guard_active: ctl.guard_active(),
+                applied_seq,
             };
             let _ = tx.send(snapshot);
             send = false;
@@ -173,7 +178,8 @@ fn run(hw: Box<dyn Hardware>, guard: GuardConfig, rx: Receiver<Msg>, tx: Sender<
                 let mut stop = false;
                 for msg in std::iter::once(Msg::Cmd(first)).chain(rx.try_iter()) {
                     match msg {
-                        Msg::Cmd(Command::Set { fans, desired }) => {
+                        Msg::Cmd(Command::Set { fans, desired, seq }) => {
+                            applied_seq = applied_seq.max(seq);
                             for fan in fans.into_iter().filter(|&f| f < count) {
                                 latest[fan] = Some(desired);
                             }
@@ -260,13 +266,14 @@ mod tests {
     #[test]
     fn worker_applies_commands() {
         let worker = Worker::spawn(Box::new(SimHardware::new(1)), GuardConfig::with_threshold(100.0));
-        worker.send(Command::Set { fans: vec![0], desired: Desired::Manual(5000.0) });
+        worker.send(Command::Set { fans: vec![0], desired: Desired::Manual(5000.0), seq: 1 });
         let snaps = collect_for(&worker, Duration::from_millis(800));
         let last = snaps.last().expect("snapshots");
         assert_eq!(last.desired[0], Desired::Manual(5000.0));
         let fan = last.fans[0].expect("fan 0 reading");
         assert_eq!((fan.mode, fan.target), (FanMode::Manual, 5000.0));
         assert_eq!(last.desired[1], Desired::Auto);
+        assert_eq!(last.applied_seq, 1);
         worker.shutdown();
     }
 
@@ -349,7 +356,7 @@ mod tests {
     fn worker_restores_on_shutdown() {
         let log = Arc::new(Mutex::new(Vec::new()));
         let worker = Worker::spawn(Box::new(Recorder { log: Arc::clone(&log) }), GuardConfig::with_threshold(100.0));
-        worker.send(Command::Set { fans: vec![0, 1], desired: Desired::Manual(4000.0) });
+        worker.send(Command::Set { fans: vec![0, 1], desired: Desired::Manual(4000.0), seq: 1 });
         collect_for(&worker, Duration::from_millis(100));
         worker.shutdown();
         let log = log.lock().unwrap();
@@ -363,7 +370,7 @@ mod tests {
         let log = Arc::new(Mutex::new(Vec::new()));
         let worker = Worker::spawn(Box::new(Recorder { log: Arc::clone(&log) }), GuardConfig::with_threshold(100.0));
         for step in 0..50 {
-            worker.send(Command::Set { fans: vec![0], desired: Desired::Manual(3000.0 + step as f32 * 10.0) });
+            worker.send(Command::Set { fans: vec![0], desired: Desired::Manual(3000.0 + step as f32 * 10.0), seq: step + 1 });
         }
         collect_for(&worker, Duration::from_millis(100));
         worker.shutdown();
