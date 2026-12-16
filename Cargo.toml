@@ -8,7 +8,9 @@ publish = false
 
 [dependencies]
 anyhow = "1"
+clap = { version = "4", features = ["derive"] }
 libc = "0.2"
+signal-hook = "0.4"
 
 [profile.release]
 lto = "thin"
